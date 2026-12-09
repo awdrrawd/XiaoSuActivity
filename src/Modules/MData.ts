@@ -2,7 +2,7 @@ import { SendLocalMessage, hookFunction, sendLastChangeLog } from "utils";
 import { BaseModule } from "./BaseModule";
 import { CSShref } from "utils";
 import { Localization as L } from "localization";
-import { parseStoredData } from "../storedData";
+import { inspectStoredData } from "../storedData";
 
 
 export const PlayerStorage = () => Player.XSA;
@@ -104,12 +104,12 @@ export class DataModule extends BaseModule {
      */
     public static allDataTake() {
         // 处理XSASettingAndData的获取 从ExtensionStorage获取数据
-        // 存档损毁时 parseStoredData 返回 null，退回默认数据，不让整个 mod 加载失败
-        const stored = ExtensionStorage()
-            ? parseStoredData(LZString.decompressFromBase64(ExtensionStorage()))
-            : null;
-        if (ExtensionStorage() && !stored) {
-            console.warn("XiaoSuActivity: stored data could not be parsed; falling back to defaults.");
+        // 存档损毁时 inspectStoredData 返回 data: null，退回默认数据，不让整个 mod 加载失败
+        const rawStored = ExtensionStorage();
+        const inspected = rawStored ? inspectStoredData(LZString.decompressFromBase64(rawStored)) : null;
+        const stored = inspected?.data ?? null;
+        if (inspected && !stored) {
+            console.warn(`XiaoSuActivity: stored data could not be parsed (${inspected.reason}); falling back to defaults.`);
         }
         if (stored) {
             Player.XSA = stored as unknown as XSASettingAndData

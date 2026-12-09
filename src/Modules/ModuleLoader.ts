@@ -30,7 +30,7 @@ export class ModuleLoader {
                 .forEach((m) => {
                     // 初始化模块
                     try { m.Init(); }
-                    catch (error) { throw new Error(`${m.moduleName} initialization failed: ${String(error)}`); }
+                    catch (error) { throw new Error(`${m.moduleName} initialization failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error }); }
                     conDebug(`模块 ${m.moduleName} 尝试初始化完成`);
                     this.modulesInitCount++;
                 });
@@ -50,7 +50,7 @@ export class ModuleLoader {
                 .forEach((m) => {
                     // 加载模块
                     try { m.Load(); }
-                    catch (error) { throw new Error(`${m.moduleName} loading failed: ${String(error)}`); }
+                    catch (error) { throw new Error(`${m.moduleName} loading failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error }); }
                     conDebug(`模块 ${m.moduleName} 已尝试加载`);
                     this.modulesLoadCount++;
                 });

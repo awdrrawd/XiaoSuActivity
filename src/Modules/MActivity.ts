@@ -1087,11 +1087,12 @@ export class ActivityModule extends BaseModule {
     }
 
     private getActName(act: string): string {
-        try {
-            return this.activityToAddDict[`${act}` as keyof typeof this.activityToAddDict].act.Name
-        } catch (error) {
-            conDebug({ content: `${act}`, name: "getActName", type: MSGType.DebugLog }, true)
-            throw error;
+        const entry = this.activityToAddDict[act as keyof typeof this.activityToAddDict];
+        if (!entry) {
+            // 不再用 try/catch 包整段屬性存取：找不到活動就明確報出是哪個 key，而不是 "Cannot read properties of undefined"。
+            conDebug({ content: act, name: "getActName", type: MSGType.DebugLog }, true);
+            throw new Error(`getActName: unknown activity key "${act}"`);
         }
+        return entry.act.Name;
     }
 }

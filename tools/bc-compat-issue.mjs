@@ -89,8 +89,12 @@ function main(argv) {
       `Bondage Club functions hooked by ${project} changed or disappeared`,
       '--force',
     );
-  } catch {
-    // The label already exists or cannot be created; the issue commands below still work without it being new.
+  } catch (error) {
+    // `--force` 代表「已存在」不會報錯，所以走到這裡一定是真的失敗（權限、認證、網路…）。
+    // 不中止：標籤若早已存在，後面的 issue 指令仍可運作；但必須留下原因，否則之後的
+    // "label not found" 會變成找不到頭緒的次生錯誤。
+    const detail = error?.stderr?.toString().trim() || error?.message || String(error);
+    console.warn(`無法建立或更新 bc-compat 標籤，繼續執行：${detail}`);
   }
   const open = JSON.parse(
     gh('issue', 'list', '--label', 'bc-compat', '--state', 'open', '--json', 'number,body', '--limit', '20'),

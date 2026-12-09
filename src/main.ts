@@ -92,9 +92,16 @@ export function init() {
 
 
 
+function describeError(error: unknown): string {
+    if (!(error instanceof Error)) return String(error);
+    const cause = error.cause === undefined ? "" : `\nCaused by: ${describeError(error.cause)}`;
+    return `${error.stack ?? `${error.name}: ${error.message}`}${cause}`;
+}
+
 function failInitialization(error: unknown, partial = false) {
     window.XSActivity_Loading = false;
-    if (partial) window.XSActivity_Error = String(error);
+    // 保留 stack，之後排查「為什麼這次載入失敗」時才有線索；cause 鏈也一併帶上。
+    if (partial) window.XSActivity_Error = describeError(error);
     bcModSDK?.unload();
     console.error(partial
         ? "XiaoSuActivity initialization failed; reload the page before retrying:"
