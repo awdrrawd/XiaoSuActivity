@@ -52,27 +52,43 @@ async function translateChunk(entries, sourceLanguage, targetLanguage) {
 
     let lastError;
     for (let attempt = 0; attempt < 4; attempt++) {
+        let translated;
         try {
             const response = await fetch(url);
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
-            const payload = await response.json();
-            const translated = payload[0].map((part) => part[0]).join("");
-            const result = new Map();
-            const pattern = /\uE000XSA_(\d+)\uE001\s*\n?/g;
-            const matches = [...translated.matchAll(pattern)];
-            if (matches.length !== entries.length) throw new Error(`marker mismatch: ${matches.length}/${entries.length}`);
-            for (let i = 0; i < matches.length; i++) {
-                const start = matches[i].index + matches[i][0].length;
-                const end = i + 1 < matches.length ? matches[i + 1].index : translated.length;
-                result.set(Number(matches[i][1]), translated.slice(start, end).trimEnd());
+            if (!response.ok) {
+                const error = new Error(`HTTP ${response.status}`);
+                // 4xx（429 除外）重試不會變好，直接中止，別浪費時間也別掩蓋原因。
+                error.retryable = response.status === 429 || response.status >= 500;
+                throw error;
             }
-            return result;
+            const payload = await response.json();
+            if (!Array.isArray(payload?.[0])) throw Object.assign(new Error('unexpected response shape'), { retryable: false });
+            translated = payload[0].map((part) => part[0]).join("");
         } catch (error) {
             lastError = error;
+            console.warn(`translateChunk ${targetLanguage} attempt ${attempt + 1}/4 failed: ${error.message}`);
+            if (error.retryable === false) break;
             await sleep(750 * (attempt + 1));
+            continue;
         }
+        const result = new Map();
+        const pattern = /\uE000XSA_(\d+)\uE001\s*\n?/g;
+        const matches = [...translated.matchAll(pattern)];
+        if (matches.length !== entries.length) {
+            // 翻譯服務偶爾會吃掉標記，重試有機會成功。
+            lastError = new Error(`marker mismatch: ${matches.length}/${entries.length}`);
+            console.warn(`translateChunk ${targetLanguage} attempt ${attempt + 1}/4 failed: ${lastError.message}`);
+            await sleep(750 * (attempt + 1));
+            continue;
+        }
+        for (let i = 0; i < matches.length; i++) {
+            const start = matches[i].index + matches[i][0].length;
+            const end = i + 1 < matches.length ? matches[i + 1].index : translated.length;
+            result.set(Number(matches[i][1]), translated.slice(start, end).trimEnd());
+        }
+        return result;
     }
-    throw lastError;
+    throw new Error(`translateChunk ${targetLanguage} failed: ${lastError?.message}`, { cause: lastError });
 }
 
 function tokens(value) {

@@ -1215,9 +1215,13 @@ export class ChatroomModule extends BaseModule {
                 });
                 return worker;
             });
-        // 加載失敗別把壞掉的 promise 快取住，讓下次還能重試
-        this.emojiWorker.catch(() => { this.emojiWorker = null; });
-        return this.emojiWorker;
+        // 加載失敗別把壞掉的 promise 快取住，讓下次還能重試；同時記錄原因，不要靜默吞掉。
+        const pending = this.emojiWorker;
+        pending.catch((error) => {
+            console.error("XiaoSuActivity: emoji worker failed to load:", error);
+            if (this.emojiWorker === pending) this.emojiWorker = null;
+        });
+        return pending;
     }
 
     private static displayEmojiMenu() {
@@ -1238,7 +1242,14 @@ export class ChatroomModule extends BaseModule {
             this.displayEmojiMenu();
 
             this.EmojiMenu!.innerHTML = "";
-            const w = await this.getEmojiWorker();
+            let w: Worker;
+            try {
+                w = await this.getEmojiWorker();
+            } catch {
+                // 原因已在 getEmojiWorker 記錄；這裡只負責收起空選單，避免 UI 卡在空白狀態。
+                this.hideEmojiMenu();
+                return;
+            }
             w.postMessage(match[1]);
         } else {
             this.hideEmojiMenu();

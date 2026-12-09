@@ -3,6 +3,13 @@ import EnglishStrings from "../translation/EN.json";
 
 const BundledEnglishStrings = EnglishStrings as unknown as IString;
 
+class HttpError extends Error {
+    public constructor(public readonly status: number, message: string) {
+        super(message);
+        this.name = "HttpError";
+    }
+}
+
 export class Localization {
     private static readonly LINK: string = DEBUG ? 'https://awdrrawd.github.io/XiaoSuActivity/dev/' : 'https://awdrrawd.github.io/XiaoSuActivity/main/'
     private static readonly SUPPORTED_LANGUAGES = new Set(["TW", "CN", "EN", "DE", "FR", "RU", "UA"]);
@@ -44,25 +51,31 @@ export class Localization {
             const abort = () => request.abort();
             controller.signal.addEventListener("abort", abort, {once: true});
             const timer = setTimeout(abort, 30000);
+            let data: IString | undefined;
             try {
                 const response = await fetch(href, {signal: request.signal});
-                if (!response.ok) throw new Error(`HTTP ${response.status} while loading ${href}`);
-                const data = await response.json() as IString;
-                if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Invalid translation JSON");
-                if (requestId !== this.requestId) return;
-                this.STRINGS = data;
-                window.XSA_STRINGS = data;
-                window.dispatchEvent(new CustomEvent("XSA:languageChanged"));
-                return;
+                if (!response.ok) throw new HttpError(response.status, `HTTP ${response.status} while loading ${href}`);
+                const json: unknown = await response.json();
+                if (!json || typeof json !== "object" || Array.isArray(json)) throw new Error("Invalid translation JSON");
+                data = json as IString;
             } catch (error) {
                 if (controller.signal.aborted || requestId !== this.requestId) return;
                 console.warn("XiaoSuActivity translation download failed; using bundled English:", error);
-                if (/HTTP 4\d\d/.test(String(error))) return;
+                // 4xx 重試也不會變好（例如該語言檔不存在），直接放棄；5xx、逾時、網路錯誤才重試。
+                if (error instanceof HttpError && error.status >= 400 && error.status < 500) return;
             } finally {
                 clearTimeout(timer);
                 controller.signal.removeEventListener("abort", abort);
             }
-            if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 1000));
+            if (!data) {
+                if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 1000));
+                continue;
+            }
+            if (requestId !== this.requestId) return;
+            this.STRINGS = data;
+            window.XSA_STRINGS = data;
+            window.dispatchEvent(new CustomEvent("XSA:languageChanged"));
+            return;
         }
     }
 
@@ -98,27 +111,29 @@ class STR<T extends FirstStringKey> {
     public SlotReplace(...param: unknown[]): STR<T> {
         this.str = this.str.replace(/\{([0-9]+)\}/g, (match, digits) => {
             const index = parseInt(digits, 10); // 将匹配到的数字字符串转换为数字索引
-            try {
-                return (param[index] as string).toString();
-            } catch (error) {
-                console.error(`Index ${index} out of range in parameters array.`, error);
+            const value = param[index];
+            if (value === undefined || value === null) {
+                console.error(`Index ${index} out of range in parameters array.`);
                 return match;
             }
+            // 不再用 try/catch 包住：toString 本身若出錯是真正的 bug，應該讓它浮現而不是被吞掉。
+            return String(value);
         });
         return this;
     }
 
     public Personalize(): STR<T> {
         this.str = this.str.replace(/\{(he|her|it|they)\}/g, (match, pronoun) => {
-            try {
-                return Localization.STRINGS.Other[pronoun as strKey<'Other'>] as string;
-            } catch (error) {
-                console.error(`未获取到人称代词。`, error);
+            const key = pronoun as strKey<'Other'>;
+            const value = Localization.STRINGS?.Other?.[key] ?? BundledEnglishStrings.Other?.[key];
+            if (typeof value !== "string") {
+                // 以前這裡 try/catch 抓不到「查不到」的情況，結果會把字面上的 "undefined" 塞進句子。
+                console.error(`未获取到人称代词。{${pronoun}}`);
                 return match;
             }
+            return value;
         });
         return this;
     }
-
 
 }

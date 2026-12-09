@@ -80,3 +80,56 @@ test('translation timeout falls back, successful background retry refreshes, and
     assert.ok(events.length>=3);
     assert.equal(timers.size,0);
 });
+
+function loadLocalization(overrides = {}) {
+    const hooks = {}, timers = new Map(), requests = [], errors = [], warnings = [];
+    const english = JSON.parse(fs.readFileSync('translation/EN.json', 'utf8'));
+    const context = vm.createContext({exports:{}, DEBUG:false, AbortController,
+        console:{warn:(...a)=>warnings.push(a), error:(...a)=>errors.push(a)}, CustomEvent: class {constructor(type){this.type=type}},
+        window:{dispatchEvent(){}},
+        localStorage:{getItem(){return 'TW'}},
+        setTimeout(fn, delay){timers.set(fn, delay);return fn},clearTimeout(fn){timers.delete(fn)},
+        fetch(url, {signal}) {return new Promise((resolve,reject)=>{
+            requests.push({url, resolve, reject, signal});
+        })},
+        require(name){return name==='utils' ? {conDebug(){},hookFunction(name,_priority,fn){hooks[name]=fn}} : english},
+        ...overrides,
+    });
+    vm.runInContext(compile('src/localization.ts'),context);
+    return {localization: context.exports.Localization, requests, timers, errors, warnings, english};
+}
+
+test('a 4xx translation response is not retried and keeps bundled English, while the cause is logged', async () => {
+    const {localization, requests, timers, warnings, english} = loadLocalization();
+    const first = localization.init();
+    requests[0].resolve({ok:false, status:404, json:async()=>({})});
+    await first;
+    assert.equal(requests.length, 1);
+    assert.equal([...timers.values()].includes(1000), false);
+    assert.equal(localization.STRINGS, english);
+    assert.match(String(warnings[0][1]), /HTTP 404/);
+});
+
+test('a 5xx translation response is retried instead of being treated as permanent', async () => {
+    const {localization, requests, timers} = loadLocalization();
+    const first = localization.init();
+    requests[0].resolve({ok:false, status:503, json:async()=>({})});
+    await flush();
+    const retry = [...timers].find(([,delay])=>delay===1000)[0];
+    timers.delete(retry); retry(); await flush();
+    assert.equal(requests.length, 2);
+    const tw = {Other:{he:'繁中'}};
+    requests[1].resolve({ok:true, json:async()=>tw});
+    await first;
+    assert.equal(localization.STRINGS, tw);
+});
+
+test('missing slot values and pronouns are reported and never turn into the text "undefined"', () => {
+    const {localization, errors} = loadLocalization();
+    localization.STRINGS = {Test:{a:'{0} and {1} {they}'}, Other:{}};
+    const text = localization.get('Test', 'a', 'X');
+    assert.equal(text, 'X and {1} they');
+    assert.equal(text.includes('undefined'), false);
+    assert.equal(errors.length, 1);
+    assert.match(String(errors[0][0]), /Index 1/);
+});
