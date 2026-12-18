@@ -84,6 +84,11 @@ test('the tracking issue is created, left alone, updated and closed at the right
     assert.deepEqual(plan(summarize({ changed: [], missing: [], added: [], stale: [] }), [{ number: 5, body: '' }]), { action: 'close', numbers: [5] });
 });
 
+test('only the SDK wrappers use computed hook names, so no real hook escapes the check', () => {
+    const { dynamic } = collectHookedFunctions(path.join(root, 'src'), root);
+    assert.deepEqual(dynamic.map((where) => where.split(':')[0]), ['src/utils.ts', 'src/utils.ts']);
+});
+
 test('the committed baseline covers exactly the functions XSA hooks (update it whenever hooks are added or removed)', () => {
     assert.ok(fs.existsSync(DEFAULT_BASELINE), '找不到 tools/bc-compat-baseline.json；請執行 npm run check:bc -- --bc-dir <BC 原始碼> --update 並提交');
     const baseline = JSON.parse(fs.readFileSync(DEFAULT_BASELINE, 'utf8'));
